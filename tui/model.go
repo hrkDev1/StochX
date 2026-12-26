@@ -2,11 +2,13 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"com.stochX/internal"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // 1. Custom messages sent back from background goroutines
@@ -120,30 +122,55 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input, cmd = m.input.Update(msg)
 			return m, cmd
 		}
-
-		if msg, ok := msg.(tea.KeyMsg); ok {
-			switch msg.String() {
-			case "q", "ctrl+c":
-				return m, tea.Quit
-			case "r":
-				m.loading = true
-				return m, m.fetchAndSimulate()
-			case "/":
-				m.input.SetValue("")
-				m.input.Focus()
-				return m, textinput.Blink
-
-			}
-		}
-
 	}
-	return m, nil
 
+	if msg, ok := msg.(tea.KeyMsg); ok {
+		switch msg.String() {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "r":
+			m.loading = true
+			return m, m.fetchAndSimulate()
+		case "/":
+			m.input.SetValue("")
+			m.input.Focus()
+			return m, textinput.Blink
+		}
+	}
+
+	return m, nil
 }
 
 // 5. View: turns current state into a string
 func (m Model) View() string {
-	header := fmt.Sprintf("Search: %s\n\n", m.input.View())
+	br := m.result.FinalPrice
+	slices.Sort(br)
+
+	searchBox := fmt.Sprintf("Search: %s\n\n", m.input.View())
+	footerStyle := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Background(lipgloss.Color("235")).Padding(0, 1)
+	footer := footerStyle.Render("[/] search  [r] re-run  [q] quit")
+
+	card := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("63")).Padding(1, 2)
+	met := fmt.Sprintf("StochX — %s\nStart Price: %.2f | Horizon: %d days | Paths: %d\n\n"+
+		"Mean:              %.2f\n"+
+		"Median:            %.2f\n"+
+		"P5 (downside):     %.2f\n"+
+		"P95 (upside):      %.2f\n"+
+		"Profit Prob:       %.1f%%\n\n",
+		m.symbol, m.startPrice, m.days, m.numPaths,
+		m.result.Mean,
+		m.result.Median,
+		m.result.P5,
+		m.result.P95,
+		m.result.ProfitProbability*100)
+
+	metricsBox := card.Render(met)
+
+	histText := renderHistogram(m.result.FinalPrice, 12, 24)
+
+	histbox := lipgloss.NewStyle().Border(lipgloss.DoubleBorder()).Background(lipgloss.Color("234")).Padding(0, 1)
+	hist := histbox.Render(histText)
+
 	if m.err != nil {
 		return fmt.Sprintf("Error: %v\n\n[q] quit\n", m.err)
 	}
@@ -151,19 +178,50 @@ func (m Model) View() string {
 		return fmt.Sprintf("Loading %s (%d days, %d paths)...\n\n[q] quit\n", m.symbol, m.days, m.numPaths)
 	}
 
-	return header + fmt.Sprintf(
-		"StochX — %s\nStart Price: %.2f | Horizon: %d days | Paths: %d\n\n"+
-			"Mean:              %.2f\n"+
-			"Median:            %.2f\n"+
-			"P5 (downside):     %.2f\n"+
-			"P95 (upside):      %.2f\n"+
-			"Profit Prob:       %.1f%%\n\n"+
-			"[r] re-run   [q] quit\n",
-		m.symbol, m.startPrice, m.days, m.numPaths,
-		m.result.Mean,
-		m.result.Median,
-		m.result.P5,
-		m.result.P95,
-		m.result.ProfitProbability*100,
-	)
+	content := lipgloss.JoinHorizontal(lipgloss.Top, metricsBox, " ", hist)
+	ui := lipgloss.JoinVertical(lipgloss.Left, searchBox, content, footer)
+
+	return ui
+}
+
+func renderHistogram(prices []float64, numBins, maxBarWidth int) string {
+	if len(prices) == 0 || numBins <= 0 {
+		return "no data"
+	}
+
+	sorted := make([]float64, len(prices))
+	copy(sorted, prices)
+	slices.Sort(sorted)
+
+	minVal, maxVal := sorted[0], sorted[len(sorted)-1]
+	binWidth := (maxVal - minVal) / float64(numBins)
+	if binWidth == 0 {
+		return "all prices identical"
+	}
+
+	bins := make([]int, numBins)
+	for _, p := range sorted {
+		idx := int((p - minVal) / binWidth)
+		if idx >= numBins {
+			idx = numBins - 1
+		}
+		bins[idx]++
+	}
+
+	maxCount := 0
+	for _, count := range bins {
+		if count > maxCount {
+			maxCount = count
+		}
+	}
+
+	var b strings.Builder
+	for i, count := range bins {
+		low := minVal + float64(i)*binWidth
+		barLen := int(float64(count) / float64(maxCount) * float64(maxBarWidth))
+		bar := strings.Repeat("█", barLen)
+		fmt.Fprintf(&b, "%7.2f │ %-*s (%d)\n", low, maxBarWidth, bar, count)
+	}
+
+	return strings.TrimSuffix(b.String(), "\n")
 }

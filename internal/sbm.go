@@ -12,6 +12,7 @@ type SimulationResult struct {
 	P5                float64
 	P95               float64
 	ProfitProbability float64
+	FinalPrice        []float64
 }
 
 func SimulatePath(startPrice, mu, sigma float64, days int) []float64 {
@@ -69,5 +70,6 @@ func AnalyzeResults(paths [][]float64, startPrice float64) SimulationResult {
 		P5:                med5,
 		P95:               med95,
 		ProfitProbability: profitprobality,
+		FinalPrice:        finalPrice,
 	}
 }
