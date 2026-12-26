@@ -15,10 +15,6 @@ type SimulationConfig struct {
 	mu    float32
 }
 
-type SimulationResult struct {
-	not float32
-}
-
 type sbmData struct {
 	cp         float32
 	drift      float32

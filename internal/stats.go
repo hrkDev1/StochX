@@ -17,7 +17,7 @@ func CalculateVariance(returns []float64) float64 {
 	mean := CalculateMean(returns)
 	var sum float64
 	for i := 0; i < len(returns); i++ {
-		re = returns[i]
+		re := returns[i]
 		val := (re - mean)
 		val = val * val
 		sum += val

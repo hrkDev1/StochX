@@ -14,7 +14,7 @@ func CalculateReturns(candles []Candle) []float64 {
 }
 
 func CalculateLogReturn(candles []Candle) []float64 {
-	returns := make([]float64, 0, len(candles)-1)
+	returns := make([]float64, 0, len(candles))
 	for i := 0; i < len(candles)-1; i++ {
 		cp := candles[i].Close
 		prePr := candles[i+1].Close

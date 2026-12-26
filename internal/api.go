@@ -86,13 +86,13 @@ func FetchHistory(symbol, period, interval string) (*YahooResponse, error) {
 	return &resp, nil
 }
 
-func norm(resp *YahooResponse) ([]Candle, error) {
+func Norm(resp *YahooResponse) ([]Candle, error) {
 	if resp == nil {
 		return nil, fmt.Errorf("ni response")
 	}
 
 	if resp.Chart.Error != nil {
-		return nil, fmt.Errorf("Yahoo error:", resp.Chart.Error.Description)
+		return nil, fmt.Errorf("Yahoo error: %s", resp.Chart.Error.Description)
 	}
 
 	result := resp.Chart.Result[0]
@@ -107,7 +107,7 @@ func norm(resp *YahooResponse) ([]Candle, error) {
 
 	candles := make([]Candle, 0, n)
 
-	for i := 1; i <= n; i++ {
+	for i := 1; i < n; i++ {
 		if quote.Open[i] == nil || quote.High[i] == nil || quote.Low[i] == nil || quote.Close[i] == nil || quote.Volume[i] == nil {
 			continue
 		}
