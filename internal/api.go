@@ -102,7 +102,7 @@ func Norm(resp *YahooResponse) ([]Candle, error) {
 		adjClose = result.Indicators.AdjClose[0].AdjClose
 	}
 
-	n := len(resp.Chart.Result)
+	n := len(resp.Chart.Result[0].Timestamp)
 	quote := resp.Chart.Result[0].Indicators.Quote[0]
 
 	candles := make([]Candle, 0, n)
@@ -112,7 +112,7 @@ func Norm(resp *YahooResponse) ([]Candle, error) {
 			continue
 		}
 		candle := Candle{
-			Timestamp: resp.Chart.Result[i].Timestamp[i],
+			Timestamp: resp.Chart.Result[0].Timestamp[i],
 			Open:      *quote.Open[i],
 			High:      *quote.High[i],
 			Low:       *quote.Low[i],
