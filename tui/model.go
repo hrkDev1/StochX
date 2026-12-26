@@ -276,13 +276,24 @@ func (m Model) View() string {
 		"Median:            %.2f\n"+
 		"P5 (downside):     %.2f\n"+
 		"P95 (upside):      %.2f\n"+
-		"Profit Prob:       %.1f%%\n\n",
+		"Profit Prob:       %.1f%%\n\n"+
+		"VaR 95%%:           %.2f\n"+
+		"VaR 99%%:           %.2f\n"+
+		"CVaR 95%%:          %.2f\n"+
+		"Avg Max Drawdown:  %.1f%%\n"+
+		"P95 Max Drawdown:  %.1f%%\n",
 		m.symbol, m.startPrice, m.days, m.numPaths,
 		m.result.Mean,
 		m.result.Median,
 		m.result.P5,
 		m.result.P95,
-		m.result.ProfitProbability*100)
+		m.result.ProfitProbability*100,
+		m.result.VaR95,
+		m.result.VaR99,
+		m.result.CVaR95,
+		m.result.AvgMaxDrawdown*100,
+		m.result.P95MaxDrawdown*100,
+	)
 
 	metricsBox := card.Render(met)
 
