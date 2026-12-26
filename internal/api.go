@@ -85,3 +85,58 @@ func FetchHistory(symbol, period, interval string) (*YahooResponse, error) {
 
 	return &resp, nil
 }
+
+func norm(resp *YahooResponse) ([]Candle, error) {
+	if resp == nil {
+		return nil, fmt.Errorf("ni response")
+	}
+
+	if resp.Chart.Error != nil {
+		return nil, fmt.Errorf("Yahoo error:", resp.Chart.Error.Description)
+	}
+
+	result := resp.Chart.Result[0]
+
+	var adjClose []*float64
+	if len(result.Indicators.AdjClose) > 0 {
+		adjClose = result.Indicators.AdjClose[0].AdjClose
+	}
+
+	n := len(resp.Chart.Result)
+	quote := resp.Chart.Result[0].Indicators.Quote[0]
+
+	candles := make([]Candle, 0, n)
+
+	for i := 1; i <= n; i++ {
+		if quote.Open[i] == nil || quote.High[i] == nil || quote.Low[i] == nil || quote.Close[i] == nil || quote.Volume[i] == nil {
+			continue
+		}
+		candle := Candle{
+			Timestamp: resp.Chart.Result[i].Timestamp[i],
+			Open:      *quote.Open[i],
+			High:      *quote.High[i],
+			Low:       *quote.Low[i],
+			Close:     *quote.Close[i],
+			Volume:    *quote.Volume[i],
+		}
+		if i < len(adjClose) && adjClose[i] != nil {
+			candle.AdjClose = *adjClose[i]
+		}
+		candles = append(candles, candle)
+
+	}
+	return candles, nil
+}
+
+func ValidateCandle(Candle []Candle) []Candle {
+	n := len(Candle)
+	for i := 0; i < n; i++ {
+		if Candle[i].High < 0 || Candle[i].Low < 0 || Candle[i].Close < 0 || Candle[i].Open < 0 {
+			Candle = append(Candle[:i], Candle[i+1:]...)
+		}
+		if Candle[i].High < Candle[i].Low || Candle[i].High < Candle[i].Open || Candle[i].High < Candle[i].Close {
+			Candle = append(Candle[:i], Candle[i+1:]...)
+		}
+	}
+	return Candle
+}
