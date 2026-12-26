@@ -3,14 +3,23 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 
 	"com.stochX/internal"
+	"com.stochX/tui"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func main() {
 	res, err := internal.FetchHistory("RELIANCE.NS", "1y", "1d")
 	if err != nil {
 		log.Fatalf("request issue: %v", err)
+	}
+
+	m := tui.NewModel("RELIANCE.NS", 30, 1000)
+	if _, err := tea.NewProgram(m).Run(); err != nil {
+		fmt.Printf("error: %v\n", err)
+		os.Exit(1)
 	}
 
 	candles, err := internal.Norm(res)
