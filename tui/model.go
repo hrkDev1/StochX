@@ -128,6 +128,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		m.err = nil
 		m.startPrice = msg.startPrice
+		m.mean = msg.mean
+		m.vol = msg.vol
+		m.hasData = true
 		m.result = msg.result
 		return m, nil
 
@@ -217,15 +220,44 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch keyMsg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
-		case "r":
-			m.loading = true
-			return m, m.fetchAndSimulate()
 		case "/":
 			m.input.SetValue("")
 			m.searchResults = nil
 			m.selectedIdex = 0
 			m.input.Focus()
 			return m, textinput.Blink
+
+		case "r":
+			m.runSimulation()
+			return m, nil
+		case "left", "h":
+			if m.days == 1 {
+				return m, nil
+			}
+			if m.days > 15 {
+				m.days -= 15
+			} else {
+				m.days = 1
+			}
+			m.runSimulation()
+			return m, nil
+		case "right", "l":
+			m.days += 15
+			m.runSimulation()
+			return m, nil
+		case "down", "j":
+			if m.numPaths <= 500 {
+				return m, nil
+			}
+			if m.numPaths > 500 {
+				m.numPaths -= 500
+			}
+			m.runSimulation()
+			return m, nil
+		case "up", "k":
+			m.numPaths += 500
+			m.runSimulation()
+			return m, nil
 		}
 	}
 
@@ -234,12 +266,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // 5. View: turns current state into a string
 func (m Model) View() string {
-	br := m.result.FinalPrice
-	slices.Sort(br)
-
 	searchBox := fmt.Sprintf("Search: %s\n\n", m.input.View())
 	footerStyle := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Background(lipgloss.Color("235")).Padding(0, 1)
-	footer := footerStyle.Render("[/] search  [r] re-run  [q] quit")
+	footer := footerStyle.Render("[/] search  [←/→] days  [↑/↓] paths  [r] re-run  [q] quit")
 
 	card := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("63")).Padding(1, 2)
 	met := fmt.Sprintf("StochX — %s\nStart Price: %.2f | Horizon: %d days | Paths: %d\n\n"+

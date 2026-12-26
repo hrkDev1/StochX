@@ -23,7 +23,7 @@ type SearchResult struct {
 }
 
 func Search(query string) ([]SearchResult, error) {
-	bse := "https://query2.finance.yahoo.com/v1/finance/"
+	bse := "https://query2.finance.yahoo.com/v1/finance/search"
 	count := "6"
 	u, err := url.Parse(bse)
 	if err != nil {
@@ -52,9 +52,9 @@ func Search(query string) ([]SearchResult, error) {
 		log.Print(err)
 	}
 	var sr SearchResponse
-	err = sonic.Unmarshal(body, sr)
+	err = sonic.Unmarshal(body, &sr)
 	if err != nil {
-		log.Fatal(err)
+		log.Print(err)
 	}
 	return sr.Quotes, nil
 }
