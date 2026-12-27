@@ -31,6 +31,10 @@ type debounceMsg struct {
 
 type errMsg struct{ err error }
 
+type backtestMsg struct {
+	results internal.BacktestResult
+}
+
 type searchResultsMsg struct {
 	results []internal.SearchResult
 	seq     int
@@ -72,6 +76,11 @@ type Model struct {
 	showcomp      bool
 	convergence   internal.ConvPoint
 	paths         internal.ConvPoint
+	candles       []internal.Candle
+	backtest      internal.BacktestResult
+	hastest       bool
+	showBT        bool
+	btRun         bool
 }
 
 func NewModel(symbol string, days, numPaths int) Model {
@@ -146,6 +155,14 @@ func (m Model) fetchAndSimulate() tea.Cmd {
 	}
 }
 
+func runbacktst(candles []internal.Candle) tea.Cmd {
+	return func() tea.Msg {
+		// 120d train, 20d horizon, 10d step, 2000 paths
+		res := internal.RunBacktest(candles, 120, 20, 10, 2000)
+		return backtestMsg{results: res}
+	}
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case dataLoadedMsg:
@@ -177,6 +194,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.searchResults = msg.results
 			m.selectedIdex = 0
 		}
+		return m, nil
+
+	case backtestMsg:
+		m.backtest = msg.results
+		m.hastest = true
+		m.showBT = true
+		m.btRun = false
 		return m, nil
 	}
 
@@ -311,6 +335,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.hascomp = true
 			m.showcomp = true
 			return m, nil
+
+		case "b":
+			if !m.hasData || m.btRun {
+				return m, nil
+			}
+			if m.hastest {
+				m.showBT = !m.showBT
+				return m, nil
+			}
+			m.btRun = true
+			return m, runbacktst(m.candles)
 		}
 	}
 	return m, nil
@@ -511,4 +546,23 @@ func formatConvergence(pts []internal.ConvPoint) string {
 			pt.Paths, pt.Mean, pt.CI95HalfWidth, pt.ProfitProbability*100))
 	}
 	return b.String()
+}
+
+func formtest(bt internal.BacktestResult) string {
+	row := func(name string, s internal.ModelBacktestStats) string {
+		return fmt.Sprintf("%-10s %9.1f%% %10.1f%%", name, s.CoverageRate*100, s.VaR95ExceedRate*100)
+	}
+	return fmt.Sprintf(
+		"Backtest (%d windows, 20d horizon)\n"+
+			"%-10s %10s %11s\n"+
+			"%s\n"+
+			"%s\n%s\n%s\n%s",
+		bt.Windows,
+		"Model", "P5-P95 Cov", "VaR95 Exc",
+		strings.Repeat("─", 33),
+		row("GBM", bt.GBM),
+		row("Bootstrap", bt.Bootstrap),
+		row("Merton", bt.Merton),
+		row("Heston", bt.Heston),
+	)
 }
