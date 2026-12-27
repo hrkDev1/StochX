@@ -72,8 +72,6 @@ func SimulateMonteCarlo(simModel SimModel, logReturns []float64, startPrice, mu,
 	var wg sync.WaitGroup
 	wg.Add(numWorkers)
 
-	var model SimModel
-
 	for w := 0; w < numWorkers; w++ {
 		startPair := (w * numPairs) / numWorkers
 		endPair := ((w + 1) * numPairs) / numWorkers
@@ -82,7 +80,7 @@ func SimulateMonteCarlo(simModel SimModel, logReturns []float64, startPrice, mu,
 			defer wg.Done()
 			// Per-worker PRNG: zero contention
 			rng := rand.New(rand.NewPCG(rand.Uint64(), workerID+1))
-			switch model {
+			switch simModel {
 			case ModelBootstrap:
 				nRet := len(logReturns)
 				if nRet == 0 {

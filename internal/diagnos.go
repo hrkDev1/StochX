@@ -21,12 +21,15 @@ type ConvPoint struct {
 
 type MtestStats struct {
 	Windows         int
+	Hits            int
+	Exceeds         int
 	CoverageRate    float64
 	VaR95ExceedRate float64
 }
 
 type BacktestResult struct {
 	Windows   int
+	Horizon   int
 	GBM       MtestStats
 	Bootstrap MtestStats
 	Merton    MtestStats
@@ -91,8 +94,8 @@ func CompareModels(logReturns []float64, startPrice, mu, sigma float64, days, nu
 }
 
 func RunBacktest(candles []Candle, trainDays, horizon, step, numPaths int) BacktestResult {
-	var res BacktestResult
-	if len(candles) < trainDays+horizon+1 || step <= 0 || numPaths <= 0 {
+	res := BacktestResult{Horizon: horizon}
+	if trainDays < 2 || horizon <= 0 || len(candles) < trainDays+horizon || step <= 0 || numPaths <= 0 {
 		return res
 	}
 
@@ -111,10 +114,10 @@ func RunBacktest(candles []Candle, trainDays, horizon, step, numPaths int) Backt
 	var gbmH, gbmE, bsH, bsE, merH, merE, hesH, hesE int
 	windows := 0
 
-	for end := trainDays; end+horizon < len(candles); end += step {
+	for end := trainDays; end-1+horizon < len(candles); end += step {
 		train := candles[end-trainDays : end]
 		startPrice := train[len(train)-1].Close
-		actualClose := candles[end+horizon].Close
+		actualClose := candles[end-1+horizon].Close
 
 		logRet := CalculateLogReturn(train)
 		if len(logRet) < 2 {
@@ -148,9 +151,9 @@ func RunBacktest(candles []Candle, trainDays, horizon, step, numPaths int) Backt
 
 	wf := float64(windows)
 	res.Windows = windows
-	res.GBM = MtestStats{Windows: windows, CoverageRate: float64(gbmH) / wf, VaR95ExceedRate: float64(gbmE) / wf}
-	res.Bootstrap = MtestStats{Windows: windows, CoverageRate: float64(bsH) / wf, VaR95ExceedRate: float64(bsE) / wf}
-	res.Merton = MtestStats{Windows: windows, CoverageRate: float64(merH) / wf, VaR95ExceedRate: float64(merE) / wf}
-	res.Heston = MtestStats{Windows: windows, CoverageRate: float64(hesH) / wf, VaR95ExceedRate: float64(hesE) / wf}
+	res.GBM = MtestStats{Windows: windows, Hits: gbmH, Exceeds: gbmE, CoverageRate: float64(gbmH) / wf, VaR95ExceedRate: float64(gbmE) / wf}
+	res.Bootstrap = MtestStats{Windows: windows, Hits: bsH, Exceeds: bsE, CoverageRate: float64(bsH) / wf, VaR95ExceedRate: float64(bsE) / wf}
+	res.Merton = MtestStats{Windows: windows, Hits: merH, Exceeds: merE, CoverageRate: float64(merH) / wf, VaR95ExceedRate: float64(merE) / wf}
+	res.Heston = MtestStats{Windows: windows, Hits: hesH, Exceeds: hesE, CoverageRate: float64(hesH) / wf, VaR95ExceedRate: float64(hesE) / wf}
 	return res
 }
