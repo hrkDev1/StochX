@@ -80,7 +80,7 @@ func FetchHistory(symbol, period, interval string) (*YahooResponse, error) {
 
 	var resp YahooResponse
 	if err := sonic.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("parse error", err)
+		return nil, fmt.Errorf("parse error: %w", err)
 	}
 
 	return &resp, nil

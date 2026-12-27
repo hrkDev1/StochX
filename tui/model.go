@@ -14,14 +14,16 @@ import (
 
 // 1. Custom messages sent back from background goroutines
 type dataLoadedMsg struct {
-	startPrice float64
-	result     internal.SimulationResult
-	vol        float64
-	mean       float64
-	logReturns []float64
-	skew       float64
-	excessKurt float64
-	sigma      float64
+	startPrice  float64
+	result      internal.SimulationResult
+	convergence []internal.ConvPoint
+	vol         float64
+	mean        float64
+	logReturns  []float64
+	candles     []internal.Candle
+	skew        float64
+	excessKurt  float64
+	sigma       float64
 }
 
 type debounceMsg struct {
@@ -74,8 +76,8 @@ type Model struct {
 	compare       internal.ModelComp
 	hascomp       bool
 	showcomp      bool
-	convergence   internal.ConvPoint
-	paths         internal.ConvPoint
+	convergence   []internal.ConvPoint
+	showConv      bool
 	candles       []internal.Candle
 	backtest      internal.BacktestResult
 	hastest       bool
@@ -102,11 +104,11 @@ func (m *Model) runSimulation() {
 	if !m.hasData {
 		return
 	}
+	paths := internal.SimulateMonteCarlo(m.simModel, m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
 	finals := make([]float64, len(paths))
 	for i, p := range paths {
 		finals[i] = p[len(p)-1]
 	}
-	paths := internal.SimulateMonteCarlo(m.simModel, m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
 	m.result = internal.AnalyzeResults(paths, m.startPrice)
 	m.convergence = internal.ComputeConvergence(finals, m.startPrice, []int{250, 500, 1000, 2500, 5000, 10000})
 }
@@ -117,8 +119,12 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) fetchAndSimulate() tea.Cmd {
+	sym := m.symbol
+	simModel := m.simModel
+	days := m.days
+	numPaths := m.numPaths
 	return func() tea.Msg {
-		res, err := internal.FetchHistory(m.symbol, "1y", "1d")
+		res, err := internal.FetchHistory(sym, "1y", "1d")
 		if err != nil {
 			return errMsg{err}
 		}
@@ -140,17 +146,25 @@ func (m Model) fetchAndSimulate() tea.Cmd {
 		skew, excesskurt := internal.CalculateDistributionStats(logret, mean, vol)
 		startPrice := vc[len(vc)-1].Close
 
-		paths := internal.SimulateMonteCarlo(m.simModel, m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
+		paths := internal.SimulateMonteCarlo(simModel, logret, startPrice, mean, vol, days, numPaths)
+		finals := make([]float64, len(paths))
+		for i, p := range paths {
+			finals[i] = p[len(p)-1]
+		}
 		result := internal.AnalyzeResults(paths, startPrice)
+		conv := internal.ComputeConvergence(finals, startPrice, []int{250, 500, 1000, 2500, 5000, 10000})
 
 		return dataLoadedMsg{
-			startPrice: startPrice,
-			result:     result,
-			vol:        vol,
-			mean:       mean,
-			skew:       skew,
-			excessKurt: excesskurt,
-			sigma:      sigma,
+			startPrice:  startPrice,
+			result:      result,
+			convergence: conv,
+			vol:         vol,
+			mean:        mean,
+			logReturns:  logret,
+			candles:     vc,
+			skew:        skew,
+			excessKurt:  excesskurt,
+			sigma:       sigma,
 		}
 	}
 }
@@ -171,11 +185,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.startPrice = msg.startPrice
 		m.mean = msg.mean
 		m.vol = msg.vol
+		m.logReturns = msg.logReturns
+		m.candles = msg.candles
 		m.hasData = true
 		m.result = msg.result
+		m.convergence = msg.convergence
 		m.skew = msg.skew
 		m.excessKurt = msg.excessKurt
 		m.sigma = msg.sigma
+		m.hascomp = false
+		m.showcomp = false
+		m.hastest = false
+		m.showBT = false
+		m.btRun = false
 		return m, nil
 
 	case errMsg:
@@ -312,16 +334,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 
 		case "m":
-			switch {
-			case m.simModel == internal.ModelBootstrap:
+			switch m.simModel {
+			case internal.ModelBootstrap:
 				m.simModel = internal.ModelGBM
-			case m.simModel == internal.ModelGBM:
+			case internal.ModelGBM:
 				m.simModel = internal.ModelMerton
-			case m.simModel == internal.ModelMerton:
+			case internal.ModelMerton:
+				m.simModel = internal.ModelHeston
+			case internal.ModelHeston:
 				m.simModel = internal.ModelBootstrap
-				m.runSimulation()
+			}
+			m.runSimulation()
+			return m, nil
+
+		case "v":
+			if !m.hasData {
 				return m, nil
 			}
+			m.showConv = !m.showConv
+			return m, nil
 
 		case "c":
 			if !m.hasData {
@@ -356,7 +387,9 @@ func (m Model) modelName() string {
 	case internal.ModelBootstrap:
 		return "Bootstrap"
 	case internal.ModelMerton:
-		return "modelmerton"
+		return "Merton"
+	case internal.ModelHeston:
+		return "Heston"
 	default:
 		return "GBM"
 	}
@@ -370,10 +403,19 @@ func (m Model) View() string {
 	compareLabel := "[c] compare"
 	if m.showcomp {
 		compareLabel = "[c] collapse"
-		forcomp(m.compare)
+	}
+	convLabel := "[v] conv"
+	if m.showConv {
+		convLabel = "[v] hide conv"
+	}
+	btLabel := "[b] backtest"
+	if m.btRun {
+		btLabel = "[b] running..."
+	} else if m.hastest && m.showBT {
+		btLabel = "[b] hide bt"
 	}
 	footer := footerStyle.Render(
-		fmt.Sprintf("[/] search  [←/→] days  [↑/↓] paths  [r] re-run  [m] models  %s  [q] quit", compareLabel),
+		fmt.Sprintf("[/] search  [←/→] days  [↑/↓] paths  [r] re-run  [m] models  %s  %s  %s  [q] quit", convLabel, compareLabel, btLabel),
 	)
 
 	card := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("63")).Padding(1, 2)
@@ -452,8 +494,14 @@ func (m Model) View() string {
 	compbox := card.Render(forcomp(m.compare))
 	content := lipgloss.JoinHorizontal(lipgloss.Top, metricsBox, " ", hist)
 	sections = append(sections, content)
+	if m.showConv && len(m.convergence) > 0 {
+		sections = append(sections, card.Render(formatConvergence(m.convergence)))
+	}
 	if m.hascomp && m.showcomp {
 		sections = append(sections, compbox)
+	}
+	if m.hastest && m.showBT {
+		sections = append(sections, card.Render(formtest(m.backtest)))
 	}
 	if dropdown != "" {
 		sections = append(sections, dropdown)
@@ -549,7 +597,10 @@ func formatConvergence(pts []internal.ConvPoint) string {
 }
 
 func formtest(bt internal.BacktestResult) string {
-	row := func(name string, s internal.ModelBacktestStats) string {
+	if bt.Windows == 0 {
+		return "Not enough candle history for backtest (need 140+ candles)."
+	}
+	row := func(name string, s internal.MtestStats) string {
 		return fmt.Sprintf("%-10s %9.1f%% %10.1f%%", name, s.CoverageRate*100, s.VaR95ExceedRate*100)
 	}
 	return fmt.Sprintf(
