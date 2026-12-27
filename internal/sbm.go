@@ -88,17 +88,26 @@ func SimulateMonteCarlo(simModel SimModel, logReturns []float64, startPrice, mu,
 				if nRet == 0 {
 					return
 				}
+				blockSize := 5
+				if blockSize > nRet {
+					blockSize = nRet
+				}
+				maxStart := nRet - blockSize + 1
+
 				for pair := start; pair < end; pair++ {
 					p1 := make([]float64, days+1)
 					p2 := make([]float64, days+1)
 					p1[0] = startPrice
 					p2[0] = startPrice
 
-					for d := 1; d <= days; d++ {
-						r1 := logReturns[rng.IntN(nRet)]
-						r2 := logReturns[rng.IntN(nRet)]
-						p1[d] = p1[d-1] * math.Exp(r1)
-						p2[d] = p2[d-1] * math.Exp(r2)
+					for d := 1; d <= days; {
+						s1 := rng.IntN(maxStart)
+						s2 := rng.IntN(maxStart)
+						for b := 0; b < blockSize && d <= days; b++ {
+							p1[d] = p1[d-1] * math.Exp(logReturns[s1+b])
+							p2[d] = p2[d-1] * math.Exp(logReturns[s2+b])
+							d++
+						}
 					}
 
 					paths[pair*2] = p1
