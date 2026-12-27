@@ -19,6 +19,9 @@ type dataLoadedMsg struct {
 	vol        float64
 	mean       float64
 	logReturns []float64
+	skew       float64
+	excessKurt float64
+	sigma      float64
 }
 
 type debounceMsg struct {
@@ -61,6 +64,12 @@ type Model struct {
 	hasData       bool
 	simModel      internal.SimModel
 	logReturns    []float64
+	skew          float64
+	excessKurt    float64
+	sigma         float64
+	compare       internal.ModelComp
+	hascomp       bool
+	showcomp      bool
 }
 
 func NewModel(symbol string, days, numPaths int) Model {
@@ -111,6 +120,8 @@ func (m Model) fetchAndSimulate() tea.Cmd {
 		logret := internal.CalculateLogReturn(vc)
 		mean := internal.CalculateMean(logret)
 		vol := internal.CalculateVolatility(logret)
+		sigma := internal.CalculateVariance(logret)
+		skew, excesskurt := internal.CalculateDistributionStats(logret, mean, vol)
 		startPrice := vc[len(vc)-1].Close
 
 		paths := internal.SimulateMonteCarlo(m.simModel, m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
@@ -121,6 +132,9 @@ func (m Model) fetchAndSimulate() tea.Cmd {
 			result:     result,
 			vol:        vol,
 			mean:       mean,
+			skew:       skew,
+			excessKurt: excesskurt,
+			sigma:      sigma,
 		}
 	}
 }
@@ -135,6 +149,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.vol = msg.vol
 		m.hasData = true
 		m.result = msg.result
+		m.skew = msg.skew
+		m.excessKurt = msg.excessKurt
+		m.sigma = msg.sigma
 		return m, nil
 
 	case errMsg:
@@ -195,14 +212,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, nil
 
-			case "m":
-				if m.simModel == internal.ModelGBM {
-					m.simModel = internal.ModelBootstrap
-				} else {
-					m.simModel = internal.ModelGBM
-				}
-				m.runSimulation()
-				return m, nil
 			}
 		}
 
@@ -270,20 +279,63 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.numPaths += 500
 			m.runSimulation()
 			return m, nil
+
+		case "m":
+			switch {
+			case m.simModel == internal.ModelBootstrap:
+				m.simModel = internal.ModelGBM
+			case m.simModel == internal.ModelGBM:
+				m.simModel = internal.ModelMerton
+			case m.simModel == internal.ModelMerton:
+				m.simModel = internal.ModelBootstrap
+				m.runSimulation()
+				return m, nil
+			}
+
+		case "c":
+			if !m.hasData {
+				return m, nil
+			}
+			if m.hascomp {
+				m.showcomp = !m.showcomp
+				return m, nil
+			}
+			m.compare = internal.CompareModels(m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
+			m.hascomp = true
+			m.showcomp = true
+			return m, nil
 		}
 	}
-
 	return m, nil
+}
+
+func (m Model) modelName() string {
+	switch m.simModel {
+	case internal.ModelBootstrap:
+		return "Bootstrap"
+	case internal.ModelMerton:
+		return "modelmerton"
+	default:
+		return "GBM"
+	}
 }
 
 // 5. View: turns current state into a string
 func (m Model) View() string {
 	searchBox := fmt.Sprintf("Search: %s\n\n", m.input.View())
 	footerStyle := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Background(lipgloss.Color("235")).Padding(0, 1)
-	footer := footerStyle.Render("[/] search  [←/→] days  [↑/↓] paths  [r] re-run  [q] quit")
+
+	compareLabel := "[c] compare"
+	if m.showcomp {
+		compareLabel = "[c] collapse"
+		forcomp(m.compare)
+	}
+	footer := footerStyle.Render(
+		fmt.Sprintf("[/] search  [←/→] days  [↑/↓] paths  [r] re-run  [m] models  %s  [q] quit", compareLabel),
+	)
 
 	card := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("63")).Padding(1, 2)
-	met := fmt.Sprintf("StochX — %s\nStart Price: %.2f | Horizon: %d days | Paths: %d\n\n"+
+	met := fmt.Sprintf("StochX — %s - model - (%s)\nStart Price: %.2f | Horizon: %d days | Paths: %d\n\n"+
 		"Mean:              %.2f\n"+
 		"Median:            %.2f\n"+
 		"P5 (downside):     %.2f\n"+
@@ -293,8 +345,10 @@ func (m Model) View() string {
 		"VaR 99%%:           %.2f\n"+
 		"CVaR 95%%:          %.2f\n"+
 		"Avg Max Drawdown:  %.1f%%\n"+
-		"P95 Max Drawdown:  %.1f%%\n",
-		m.symbol, m.startPrice, m.days, m.numPaths,
+		"P95 Max Drawdown:  %.1f%%\n"+
+		"Skewness:          %.2f\n"+
+		"Excess Kurtosis:   %.2f\n",
+		m.symbol, m.modelName(), m.startPrice, m.days, m.numPaths,
 		m.result.Mean,
 		m.result.Median,
 		m.result.P5,
@@ -305,6 +359,8 @@ func (m Model) View() string {
 		m.result.CVaR95,
 		m.result.AvgMaxDrawdown*100,
 		m.result.P95MaxDrawdown*100,
+		m.skew,
+		m.excessKurt,
 	)
 
 	metricsBox := card.Render(met)
@@ -350,12 +406,18 @@ func (m Model) View() string {
 		return fmt.Sprintf("Loading %s (%d days, %d paths)...\n\n[q] quit\n", m.symbol, m.days, m.numPaths)
 	}
 
+	sections := []string{searchBox}
+	compbox := card.Render(forcomp(m.compare))
 	content := lipgloss.JoinHorizontal(lipgloss.Top, metricsBox, " ", hist)
-
-	if dropdown != "" {
-		return lipgloss.JoinVertical(lipgloss.Left, searchBox, dropdown, content, footer)
+	sections = append(sections, content)
+	if m.hascomp && m.showcomp {
+		sections = append(sections, compbox)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, searchBox, content, footer)
+	if dropdown != "" {
+		sections = append(sections, dropdown)
+	}
+	sections = append(sections, footer)
+	return lipgloss.JoinVertical(lipgloss.Left, sections...)
 }
 
 func renderHistogram(prices []float64, numBins, maxBarWidth int) string {
@@ -398,4 +460,32 @@ func renderHistogram(prices []float64, numBins, maxBarWidth int) string {
 	}
 
 	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func forcomp(c internal.ModelComp) string {
+	row := func(name string, r internal.SimulationResult) string {
+		return fmt.Sprintf(
+			"%-10s %10.2f %10.2f %10.2f %10.2f %9.1f%% %8.1f%%",
+			name,
+			r.Mean,
+			r.VaR95,
+			r.VaR99,
+			r.CVaR95,
+			r.P95MaxDrawdown*100,
+			r.ProfitProbability*100,
+		)
+	}
+
+	return fmt.Sprintf(
+		"%-10s %10s %10s %10s %10s %10s %9s\n"+
+			"%s\n"+
+			"%s\n"+
+			"%s\n"+
+			"%s",
+		"Model", "Mean", "VaR95", "VaR99", "CVaR95", "P95 DD", "Profit%",
+		strings.Repeat("─", 75),
+		row("GBM", c.GBM),
+		row("Bootstrap", c.Bootstrap),
+		row("Merton", c.Merton),
+	)
 }

@@ -36,3 +36,19 @@ func AnnualVolatility(returns []float64) float64 {
 	av := CalculateVolatility(returns)
 	return av * math.Sqrt(252)
 }
+
+func CalculateDistributionStats(logReturns []float64, mean, vol float64) (float64, float64) {
+	n := len(logReturns)
+	if n < 4 || vol == 0 {
+		return 0, 0
+	}
+	var m3, m4 float64
+	for _, r := range logReturns {
+		z := (r - mean) / vol
+		z2 := z * z
+		m3 += z2 * z
+		m4 += z2 * z2
+	}
+	nf := float64(n)
+	return m3 / nf, (m4 / nf) - 3.0
+}

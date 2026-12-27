@@ -22,6 +22,23 @@ type SimulationResult struct {
 	P95MaxDrawdown    float64
 }
 
+type MertonParams struct {
+	Lambda   float64
+	JumpMean float64
+	JumpVol  float64
+}
+
+func poisson(rng *rand.Rand, lambda float64) int {
+	L := math.Exp(-lambda)
+	k := 0
+	p := 1.0
+	for p > L {
+		k++
+		p *= rng.Float64()
+	}
+	return k - 1
+}
+
 func SimulatePath(startPrice, mu, sigma float64, days int) []float64 {
 	path := make([]float64, days+1)
 	path[0] = startPrice
@@ -101,6 +118,41 @@ func SimulateMonteCarlo(simModel SimModel, logReturns []float64, startPrice, mu,
 						p2[d] = p2[d-1] * math.Exp(drift-vol*z)
 					}
 
+					paths[pair*2] = p1
+					paths[pair*2+1] = p2
+				}
+
+			case ModelMerton:
+				mp := MertonParams{
+					Lambda:   2.0 / 252.0, // ~2 jumps/year
+					JumpMean: -0.02,       // -2% mean log jump
+					JumpVol:  0.04,        // 4% jump std dev
+				}
+				k := math.Exp(mp.JumpMean+0.5*mp.JumpVol*mp.JumpVol) - 1.0
+				drift := (mu - 0.5*sigma*sigma - mp.Lambda*k) * tm
+
+				for pair := start; pair < end; pair++ {
+					p1 := make([]float64, days+1)
+					p2 := make([]float64, days+1)
+					p1[0] = startPrice
+					p2[0] = startPrice
+
+					for d := 1; d <= days; d++ {
+						z := rng.NormFloat64()
+						jump1, jump2 := 0.0, 0.0
+						if nJ := poisson(rng, mp.Lambda*tm); nJ > 0 {
+							for j := 0; j < nJ; j++ {
+								jump1 += mp.JumpMean + mp.JumpVol*rng.NormFloat64()
+							}
+						}
+						if nJ := poisson(rng, mp.Lambda*tm); nJ > 0 {
+							for j := 0; j < nJ; j++ {
+								jump2 += mp.JumpMean + mp.JumpVol*rng.NormFloat64()
+							}
+						}
+						p1[d] = p1[d-1] * math.Exp(drift+vol*z+jump1)
+						p2[d] = p2[d-1] * math.Exp(drift-vol*z+jump2)
+					}
 					paths[pair*2] = p1
 					paths[pair*2+1] = p2
 				}
