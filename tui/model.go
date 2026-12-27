@@ -40,7 +40,7 @@ func searchSymbolsCmd(query string, seq int) tea.Cmd {
 	return func() tea.Msg {
 		results, err := internal.Search(query)
 		if err != nil {
-			return nil // silently ignore autocomplete errors so the dashboard stays usable
+			return nil
 		}
 		return searchResultsMsg{results: results, seq: seq}
 	}
@@ -70,6 +70,8 @@ type Model struct {
 	compare       internal.ModelComp
 	hascomp       bool
 	showcomp      bool
+	convergence   internal.ConvPoint
+	paths         internal.ConvPoint
 }
 
 func NewModel(symbol string, days, numPaths int) Model {
@@ -91,8 +93,13 @@ func (m *Model) runSimulation() {
 	if !m.hasData {
 		return
 	}
+	finals := make([]float64, len(paths))
+	for i, p := range paths {
+		finals[i] = p[len(p)-1]
+	}
 	paths := internal.SimulateMonteCarlo(m.simModel, m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
 	m.result = internal.AnalyzeResults(paths, m.startPrice)
+	m.convergence = internal.ComputeConvergence(finals, m.startPrice, []int{250, 500, 1000, 2500, 5000, 10000})
 }
 
 // 3. Init: runs once at startup, kicks off the fetch asynchronously
@@ -481,11 +488,27 @@ func forcomp(c internal.ModelComp) string {
 			"%s\n"+
 			"%s\n"+
 			"%s\n"+
+			"%s\n"+
 			"%s",
 		"Model", "Mean", "VaR95", "VaR99", "CVaR95", "P95 DD", "Profit%",
 		strings.Repeat("─", 75),
 		row("GBM", c.GBM),
 		row("Bootstrap", c.Bootstrap),
 		row("Merton", c.Merton),
+		row("Heston", c.Heston),
 	)
+}
+
+func formatConvergence(pts []internal.ConvPoint) string {
+	if len(pts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("%-7s %10s %10s %9s\n", "Paths", "Mean", "±95% CI", "Profit%"))
+	b.WriteString(strings.Repeat("─", 40) + "\n")
+	for _, pt := range pts {
+		b.WriteString(fmt.Sprintf("%-7d %10.2f %10.2f %8.1f%%\n",
+			pt.Paths, pt.Mean, pt.CI95HalfWidth, pt.ProfitProbability*100))
+	}
+	return b.String()
 }

@@ -8,9 +8,10 @@ type ModelComp struct {
 	GBM       SimulationResult
 	Bootstrap SimulationResult
 	Merton    SimulationResult
+	Heston    SimulationResult
 }
 
-type convPoint struct {
+type ConvPoint struct {
 	Paths             int
 	Mean              float64
 	ProfitProbability float64
@@ -24,7 +25,7 @@ func ComputeConvergence(FinalPrices []float64, startPrice float64, checkpoints [
 		return nil
 	}
 
-	var out []convPoint
+	var out []ConvPoint
 	for _, cp := range checkpoints {
 		if cp <= 0 || cp > n {
 			continue
@@ -49,7 +50,7 @@ func ComputeConvergence(FinalPrices []float64, startPrice float64, checkpoints [
 			}
 		}
 		se := math.Sqrt(variance / float64(cp))
-		out = append(out, convPoint{
+		out = append(out, ConvPoint{
 			Paths:             cp,
 			Mean:              mean,
 			ProfitProbability: float64(wins) / float64(cp),
@@ -65,10 +66,12 @@ func CompareModels(logReturns []float64, startPrice, mu, sigma float64, days, nu
 	gbmPaths := SimulateMonteCarlo(ModelGBM, logReturns, startPrice, mu, sigma, days, numPaths)
 	bsPaths := SimulateMonteCarlo(ModelBootstrap, logReturns, startPrice, mu, sigma, days, numPaths)
 	mertonPaths := SimulateMonteCarlo(ModelMerton, logReturns, startPrice, mu, sigma, days, numPaths)
+	hestonPaths := SimulateMonteCarlo(ModelHeston, logReturns, startPrice, mu, sigma, days, numPaths)
 
 	return ModelComp{
 		GBM:       AnalyzeResults(gbmPaths, startPrice),
 		Bootstrap: AnalyzeResults(bsPaths, startPrice),
 		Merton:    AnalyzeResults(mertonPaths, startPrice),
+		Heston:    AnalyzeResults(hestonPaths, startPrice),
 	}
 }

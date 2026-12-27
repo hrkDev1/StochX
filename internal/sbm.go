@@ -165,6 +165,45 @@ func SimulateMonteCarlo(simModel SimModel, logReturns []float64, startPrice, mu,
 					paths[pair*2] = p1
 					paths[pair*2+1] = p2
 				}
+
+			case ModelHeston:
+				hp := Defpar(sigma)
+				sqrtDt := math.Sqrt(tm)
+				hmm := math.Sqrt(1.0 - hp.Rho*hp.Rho)
+
+				for pair := start; pair < end; pair++ {
+					p1 := make([]float64, days+1)
+					p2 := make([]float64, days+1)
+					p1[0] = startPrice
+					p2[0] = startPrice
+
+					v1, v2 := hp.V0, hp.V0
+
+					for d := 1; d <= days; d++ {
+						z1 := rng.NormFloat64()
+						z2 := rng.NormFloat64()
+
+						zv1 := hp.Rho*z1 + hmm*z2
+						v1Pos := v1
+						if v1Pos < 0 {
+							v1Pos = 0
+						}
+						sqrtV1 := math.Sqrt(v1Pos)
+						p1[d] = p1[d-1] * math.Exp((mu-0.5*v1Pos)*tm+sqrtV1*sqrtDt*z1)
+						v1 = v1 + hp.Kappa*(hp.Theta-v1Pos)*tm + hp.Xi*sqrtV1*sqrtDt*zv1
+
+						zv2 := -zv1
+						v2Pos := v2
+						if v2Pos < 0 {
+							v2Pos = 0
+						}
+						sqrtV2 := math.Sqrt(v2Pos)
+						p2[d] = p2[d-1] * math.Exp((mu-0.5*v2Pos)*tm-sqrtV2*sqrtDt*z1)
+						v2 = v2 + hp.Kappa*(hp.Theta-v2Pos)*tm + hp.Xi*sqrtV2*sqrtDt*zv2
+					}
+					paths[pair*2] = p1
+					paths[pair*2+1] = p2
+				}
 			}
 		}(startPair, endPair, uint64(w))
 	}
