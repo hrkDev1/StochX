@@ -18,6 +18,7 @@ type dataLoadedMsg struct {
 	result     internal.SimulationResult
 	vol        float64
 	mean       float64
+	logReturns []float64
 }
 
 type debounceMsg struct {
@@ -58,6 +59,8 @@ type Model struct {
 	mean          float64
 	vol           float64
 	hasData       bool
+	simModel      internal.SimModel
+	logReturns    []float64
 }
 
 func NewModel(symbol string, days, numPaths int) Model {
@@ -79,7 +82,7 @@ func (m *Model) runSimulation() {
 	if !m.hasData {
 		return
 	}
-	paths := internal.SimulateMonteCarlo(m.startPrice, m.mean, m.vol, m.days, m.numPaths)
+	paths := internal.SimulateMonteCarlo(m.simModel, m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
 	m.result = internal.AnalyzeResults(paths, m.startPrice)
 }
 
@@ -110,7 +113,7 @@ func (m Model) fetchAndSimulate() tea.Cmd {
 		vol := internal.CalculateVolatility(logret)
 		startPrice := vc[len(vc)-1].Close
 
-		paths := internal.SimulateMonteCarlo(startPrice, mean, vol, m.days, m.numPaths)
+		paths := internal.SimulateMonteCarlo(m.simModel, m.logReturns, m.startPrice, m.mean, m.vol, m.days, m.numPaths)
 		result := internal.AnalyzeResults(paths, startPrice)
 
 		return dataLoadedMsg{
@@ -190,6 +193,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.selectedIdex < len(m.searchResults)-1 {
 					m.selectedIdex++
 				}
+				return m, nil
+
+			case "m":
+				if m.simModel == internal.ModelGBM {
+					m.simModel = internal.ModelBootstrap
+				} else {
+					m.simModel = internal.ModelGBM
+				}
+				m.runSimulation()
 				return m, nil
 			}
 		}

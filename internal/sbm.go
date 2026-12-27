@@ -3,7 +3,9 @@ package internal
 import (
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"slices"
+	"sync"
 )
 
 type SimulationResult struct {
@@ -32,14 +34,83 @@ func SimulatePath(startPrice, mu, sigma float64, days int) []float64 {
 		z := rand.NormFloat64()
 		path[i] = path[i-1] * math.Exp(drift+vol*z)
 	}
-
 	return path
 }
 
-func SimulateMonteCarlo(startPrice, mu, sigma float64, days, numPaths int) [][]float64 {
+func SimulateMonteCarlo(simModel SimModel, logReturns []float64, startPrice, mu, sigma float64, days, numPaths int) [][]float64 {
+	if numPaths <= 0 || days < 0 {
+		return nil
+	}
 	paths := make([][]float64, numPaths)
-	for i := 0; i < numPaths; i++ {
-		paths[i] = SimulatePath(startPrice, mu, sigma, days)
+	numWorkers := runtime.GOMAXPROCS(0)
+	if numWorkers > numPaths {
+		numWorkers = numPaths
+	}
+
+	tm := 1.0
+	drift := (mu - 0.5*sigma*sigma) * tm
+	vol := sigma * math.Sqrt(tm)
+
+	numPairs := numPaths / 2
+	var wg sync.WaitGroup
+	wg.Add(numWorkers)
+
+	var model SimModel
+
+	for w := 0; w < numWorkers; w++ {
+		startPair := (w * numPairs) / numWorkers
+		endPair := ((w + 1) * numPairs) / numWorkers
+
+		go func(start, end int, workerID uint64) {
+			defer wg.Done()
+			// Per-worker PRNG: zero contention
+			rng := rand.New(rand.NewPCG(rand.Uint64(), workerID+1))
+			switch model {
+			case ModelBootstrap:
+				nRet := len(logReturns)
+				if nRet == 0 {
+					return
+				}
+				for pair := start; pair < end; pair++ {
+					p1 := make([]float64, days+1)
+					p2 := make([]float64, days+1)
+					p1[0] = startPrice
+					p2[0] = startPrice
+
+					for d := 1; d <= days; d++ {
+						r1 := logReturns[rng.IntN(nRet)]
+						r2 := logReturns[rng.IntN(nRet)]
+						p1[d] = p1[d-1] * math.Exp(r1)
+						p2[d] = p2[d-1] * math.Exp(r2)
+					}
+
+					paths[pair*2] = p1
+					paths[pair*2+1] = p2
+				}
+
+			case ModelGBM:
+				for pair := start; pair < end; pair++ {
+					p1 := make([]float64, days+1)
+					p2 := make([]float64, days+1)
+					p1[0] = startPrice
+					p2[0] = startPrice
+
+					for d := 1; d <= days; d++ {
+						z := rng.NormFloat64()
+						p1[d] = p1[d-1] * math.Exp(drift+vol*z)
+						p2[d] = p2[d-1] * math.Exp(drift-vol*z)
+					}
+
+					paths[pair*2] = p1
+					paths[pair*2+1] = p2
+				}
+			}
+		}(startPair, endPair, uint64(w))
+	}
+	wg.Wait()
+
+	if numPaths%2 == 1 {
+		paths[numPaths-1] = SimulatePath(startPrice, mu, sigma, days)
 	}
 	return paths
 }
